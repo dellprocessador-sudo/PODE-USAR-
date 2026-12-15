@@ -1,0 +1,154 @@
+
+instrument {
+    name = "QMS DOUBLE EMA REVERSAL PRO 5S",
+    short_name = "QMS DOUBLE EMA 5S",
+    overlay = true
+}
+
+-- ==========================================
+-- CONFIGURACOES
+-- ==========================================
+
+input_group {
+    "MEDIAS MOVEIS",
+    periodo_rapido = input(5, "EMA Rapida", input.integer, 1, 50),
+    periodo_lento = input(13, "EMA Lenta", input.integer, 2, 100)
+}
+
+input_group {
+    "TOPOS E FUNDOS RELEVANTES",
+    periodo_busca = input(30, "Periodo de busca", input.integer, 10, 100),
+    distancia_pivos = input(5, "Distancia entre pivos", input.integer, 3, 15),
+    tolerancia = input(0.15, "Tolerancia entre pivos (%)", input.double, 0.05, 1.00, 0.05),
+    rejeicao_minima = input(0.20, "Rejeicao minima (%)", input.double, 0.05, 2.00, 0.05)
+}
+
+input_group {
+    "CORES",
+    cor_alta = input { default = "#2196FF", type = input.color },
+    cor_baixa = input { default = "#A020F0", type = input.color },
+    cor_neutra = input { default = "#808080", type = input.color },
+    cor_topo = input { default = "#A020F0", type = input.color },
+    cor_fundo = input { default = "#2196FF", type = input.color }
+}
+
+-- ==========================================
+-- MEDIAS MOVEIS
+-- ==========================================
+
+ema_rapida = ema(close, periodo_rapido)
+ema_lenta = ema(close, periodo_lento)
+
+tendencia_alta = ema_rapida > ema_lenta
+tendencia_baixa = ema_rapida < ema_lenta
+
+cor_media = iff(
+    tendencia_alta,
+    cor_alta,
+    iff(tendencia_baixa, cor_baixa, cor_neutra)
+)
+
+plot(ema_rapida, "EMA 5", cor_media, 2)
+plot(ema_lenta, "EMA 13", cor_media, 2)
+
+-- ==========================================
+-- IDENTIFICACAO DOS PIVOS
+-- ==========================================
+
+pivo_topo =
+    high[2] > high[3] and
+    high[2] >= high[1] and
+    high[2] >= high
+
+pivo_fundo =
+    low[2] < low[3] and
+    low[2] <= low[1] and
+    low[2] <= low
+
+-- ==========================================
+-- REFERENCIAS DOS PIVOS ANTERIORES
+-- ==========================================
+
+topo_anterior = highest(high[distancia_pivos + 3], periodo_busca)
+fundo_anterior = lowest(low[distancia_pivos + 3], periodo_busca)
+
+-- ==========================================
+-- DISTANCIA ENTRE OS NIVEIS
+-- ==========================================
+
+distancia_topo =
+    abs(high[2] - topo_anterior) /
+    max(abs(topo_anterior), 0.0000001) * 100
+
+distancia_fundo =
+    abs(low[2] - fundo_anterior) /
+    max(abs(fundo_anterior), 0.0000001) * 100
+
+-- ==========================================
+-- REJEICAO DOS TOPOS
+-- ==========================================
+
+rejeicao_topo =
+    (high[2] - lowest(low[1], distancia_pivos)) /
+    max(abs(high[2]), 0.0000001) * 100
+
+-- ==========================================
+-- REJEICAO DOS FUNDOS
+-- ==========================================
+
+rejeicao_fundo =
+    (highest(high[1], distancia_pivos) - low[2]) /
+    max(abs(low[2]), 0.0000001) * 100
+
+-- ==========================================
+-- DETECCAO SELETIVA
+-- ==========================================
+
+topo_duplo =
+    pivo_topo and
+    distancia_topo <= tolerancia and
+    rejeicao_topo >= rejeicao_minima and
+    high[2] >= close[2]
+
+fundo_duplo =
+    pivo_fundo and
+    distancia_fundo <= tolerancia and
+    rejeicao_fundo >= rejeicao_minima and
+    low[2] <= close[2]
+
+-- ==========================================
+-- ARMAZENAMENTO DOS ULTIMOS NIVEIS
+-- ==========================================
+
+resistencia = make_series()
+suporte = make_series()
+
+if topo_duplo then
+    resistencia:set(high[2])
+else
+    resistencia:set(resistencia[1])
+end
+
+if fundo_duplo then
+    suporte:set(low[2])
+else
+    suporte:set(suporte[1])
+end
+
+-- ==========================================
+-- LINHAS HORIZONTAIS
+-- ==========================================
+
+plot(
+    resistencia,
+    "TOPO DUPLO RELEVANTE",
+    cor_topo,
+    2
+)
+
+plot(
+    suporte,
+    "FUNDO DUPLO RELEVANTE",
+    cor_fundo,
+    2
+)
