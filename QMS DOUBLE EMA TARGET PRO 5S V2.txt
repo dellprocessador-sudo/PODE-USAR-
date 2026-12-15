@@ -1,0 +1,120 @@
+
+instrument {
+    name = "QMS DOUBLE EMA TARGET PRO 5S V2",
+    short_name = "QMS TARGET V2",
+    overlay = true
+}
+
+-- ==========================================
+-- CONFIGURACOES
+-- ==========================================
+
+input_group {
+    "CALCULO DOS ALVOS",
+    periodo_atr = input(14, "Periodo ATR", input.integer, 2, 100),
+    fator_medio = input(2.0, "Alvo medio ATR", input.double, 0.5, 5.0, 0.5),
+    fator_longo = input(4.0, "Alvo longo ATR", input.double, 1.0, 10.0, 0.5)
+}
+
+input_group {
+    "ESTRUTURA DO MERCADO",
+    periodo_estrutura = input(30, "Periodo estrutura", input.integer, 10, 100),
+    periodo_extensao = input(60, "Periodo extensao", input.integer, 20, 200),
+    peso_estrutura = input(0.50, "Peso estrutural", input.double, 0.1, 1.0, 0.1)
+}
+
+input_group {
+    "CORES",
+    cor_medio_alta = input { default = "#FFD700", type = input.color },
+    cor_longo_alta = input { default = "#00C853", type = input.color },
+    cor_medio_baixa = input { default = "#2196FF", type = input.color },
+    cor_longo_baixa = input { default = "#A020F0", type = input.color }
+}
+
+-- ==========================================
+-- VOLATILIDADE
+-- ==========================================
+
+atr_atual = atr(periodo_atr)
+
+-- Protecao contra dados insuficientes
+
+volatilidade = max(atr_atual, abs(close) * 0.00001)
+
+-- ==========================================
+-- ESTRUTURA SUPERIOR E INFERIOR
+-- ==========================================
+
+topo_estrutura = highest(high[1], periodo_estrutura)
+fundo_estrutura = lowest(low[1], periodo_estrutura)
+
+topo_longo = highest(high[1], periodo_extensao)
+fundo_longo = lowest(low[1], periodo_extensao)
+
+amplitude_media =
+    max(topo_estrutura - fundo_estrutura, volatilidade)
+
+amplitude_longa =
+    max(topo_longo - fundo_longo, volatilidade)
+
+-- ==========================================
+-- ALVOS ACIMA DO PRECO
+-- ==========================================
+
+distancia_media_alta =
+    volatilidade * fator_medio * (1 - peso_estrutura) +
+    amplitude_media * peso_estrutura
+
+distancia_longa_alta =
+    volatilidade * fator_longo * (1 - peso_estrutura) +
+    amplitude_longa * peso_estrutura
+
+alvo_medio_alta = close + distancia_media_alta
+alvo_longo_alta = close + distancia_longa_alta
+
+-- ==========================================
+-- ALVOS ABAIXO DO PRECO
+-- ==========================================
+
+distancia_media_baixa =
+    volatilidade * fator_medio * (1 - peso_estrutura) +
+    amplitude_media * peso_estrutura
+
+distancia_longa_baixa =
+    volatilidade * fator_longo * (1 - peso_estrutura) +
+    amplitude_longa * peso_estrutura
+
+alvo_medio_baixa = close - distancia_media_baixa
+alvo_longo_baixa = close - distancia_longa_baixa
+
+-- ==========================================
+-- PROJECOES VISUAIS
+-- ==========================================
+
+plot(
+    alvo_medio_alta,
+    "ALVO MEDIO SUPERIOR",
+    cor_medio_alta,
+    2
+)
+
+plot(
+    alvo_longo_alta,
+    "ALVO LONGO SUPERIOR",
+    cor_longo_alta,
+    2
+)
+
+plot(
+    alvo_medio_baixa,
+    "ALVO MEDIO INFERIOR",
+    cor_medio_baixa,
+    2
+)
+
+plot(
+    alvo_longo_baixa,
+    "ALVO LONGO INFERIOR",
+    cor_longo_baixa,
+    2
+)
