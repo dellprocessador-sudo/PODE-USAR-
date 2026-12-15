@@ -1,0 +1,307 @@
+
+instrument {
+    name = "QMS TREND IDENTIFIER PRO M5",
+    short_name = "QMS TREND PRO",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- =========================================
+-- 1. CONFIGURACOES
+-- =========================================
+
+input_group {
+    "ESTRUTURA DA TENDENCIA",
+
+    periodo = input {
+        default = 20,
+        type = input.integer,
+        min = 5,
+        max = 100
+    },
+
+    periodo_confirmacao = input {
+        default = 3,
+        type = input.integer,
+        min = 1,
+        max = 10
+    },
+
+    corpo_minimo = input {
+        default = 45,
+        type = input.integer,
+        min = 10,
+        max = 90
+    },
+
+    fechamento_minimo = input {
+        default = 70,
+        type = input.integer,
+        min = 50,
+        max = 95
+    }
+}
+
+input_group {
+    "CORES",
+
+    cor_alta = input {
+        default = "#2196FF",
+        type = input.color
+    },
+
+    cor_baixa = input {
+        default = "#A020F0",
+        type = input.color
+    },
+
+    cor_lateral = input {
+        default = "#808080",
+        type = input.color
+    },
+
+    cor_transicao = input {
+        default = "#FFD700",
+        type = input.color
+    }
+}
+
+-- =========================================
+-- 2. ESTRUTURA DINAMICA
+-- =========================================
+
+resistencia = highest(high[1], periodo)
+suporte = lowest(low[1], periodo)
+
+resistencia_anterior = resistencia[1]
+suporte_anterior = suporte[1]
+
+centro_canal = (resistencia + suporte) / 2
+
+-- =========================================
+-- 3. MOVIMENTACAO DA ESTRUTURA
+-- =========================================
+
+estrutura_subindo =
+    resistencia > resistencia_anterior and
+    suporte > suporte_anterior
+
+estrutura_caindo =
+    resistencia < resistencia_anterior and
+    suporte < suporte_anterior
+
+estrutura_estavel =
+    resistencia == resistencia_anterior and
+    suporte == suporte_anterior
+
+-- =========================================
+-- 4. FORCA DOS CANDLES
+-- =========================================
+
+amplitude = high - low
+corpo = abs(close - open)
+
+corpo_percentual =
+    corpo / (amplitude + 0.0000001) * 100
+
+posicao_fechamento =
+    (close - low) / (amplitude + 0.0000001) * 100
+
+forca_compradora =
+    close > open and
+    corpo_percentual >= corpo_minimo and
+    posicao_fechamento >= fechamento_minimo
+
+forca_vendedora =
+    close < open and
+    corpo_percentual >= corpo_minimo and
+    posicao_fechamento <= (100 - fechamento_minimo)
+
+-- =========================================
+-- 5. ROMPIMENTOS
+-- =========================================
+
+rompimento_alta =
+    close > resistencia and
+    close[1] <= resistencia[1]
+
+rompimento_baixa =
+    close < suporte and
+    close[1] >= suporte[1]
+
+-- =========================================
+-- 6. CONTINUIDADE DA ESTRUTURA
+-- =========================================
+
+topos_crescentes =
+    high > high[1] and
+    high[1] > high[2]
+
+fundos_crescentes =
+    low > low[1] and
+    low[1] > low[2]
+
+topos_decrescentes =
+    high < high[1] and
+    high[1] < high[2]
+
+fundos_decrescentes =
+    low < low[1] and
+    low[1] < low[2]
+
+-- =========================================
+-- 7. IDENTIFICACAO DE TENDENCIA
+-- =========================================
+
+tendencia_alta =
+    estrutura_subindo and
+    close > centro_canal and
+    (topos_crescentes or rompimento_alta)
+
+tendencia_baixa =
+    estrutura_caindo and
+    close < centro_canal and
+    (fundos_decrescentes or rompimento_baixa)
+
+-- =========================================
+-- 8. CONFIRMACAO DE FORCA
+-- =========================================
+
+alta_forte =
+    tendencia_alta and
+    forca_compradora
+
+baixa_forte =
+    tendencia_baixa and
+    forca_vendedora
+
+-- =========================================
+-- 9. TRANSICAO DE TENDENCIA
+-- =========================================
+
+possivel_reversao_alta =
+    close > open and
+    forca_compradora and
+    close > close[1] and
+    close < resistencia
+
+possivel_reversao_baixa =
+    close < open and
+    forca_vendedora and
+    close < close[1] and
+    close > suporte
+
+transicao_alta =
+    possivel_reversao_alta and
+    estrutura_caindo
+
+transicao_baixa =
+    possivel_reversao_baixa and
+    estrutura_subindo
+
+-- =========================================
+-- 10. LATERALIZACAO
+-- =========================================
+
+lateralizacao =
+    not tendencia_alta and
+    not tendencia_baixa and
+    not transicao_alta and
+    not transicao_baixa
+
+-- =========================================
+-- 11. PLOTAGEM DA ESTRUTURA
+-- =========================================
+
+plot(
+    resistencia,
+    "RESISTENCIA",
+    cor_alta,
+    1
+)
+
+plot(
+    suporte,
+    "SUPORTE",
+    cor_baixa,
+    1
+)
+
+-- =========================================
+-- 12. IDENTIFICADORES VISUAIS
+-- =========================================
+
+plot_shape(
+    tendencia_alta,
+    "TENDENCIA DE ALTA",
+    shape_style.triangleup,
+    shape_size.small,
+    cor_alta,
+    shape_location.belowbar
+)
+
+plot_shape(
+    tendencia_baixa,
+    "TENDENCIA DE BAIXA",
+    shape_style.triangledown,
+    shape_size.small,
+    cor_baixa,
+    shape_location.abovebar
+)
+
+-- =========================================
+-- 13. FORCA DA TENDENCIA
+-- =========================================
+
+plot_shape(
+    alta_forte,
+    "ALTA FORTE",
+    shape_style.arrowup,
+    shape_size.large,
+    cor_alta,
+    shape_location.belowbar
+)
+
+plot_shape(
+    baixa_forte,
+    "BAIXA FORTE",
+    shape_style.arrowdown,
+    shape_size.large,
+    cor_baixa,
+    shape_location.abovebar
+)
+
+-- =========================================
+-- 14. TRANSICAO
+-- =========================================
+
+plot_shape(
+    transicao_alta,
+    "POSSIVEL REVERSAO ALTA",
+    shape_style.circle,
+    shape_size.small,
+    cor_transicao,
+    shape_location.belowbar
+)
+
+plot_shape(
+    transicao_baixa,
+    "POSSIVEL REVERSAO BAIXA",
+    shape_style.circle,
+    shape_size.small,
+    cor_transicao,
+    shape_location.abovebar
+)
+
+-- =========================================
+-- 15. LATERALIZACAO
+-- =========================================
+
+plot_shape(
+    lateralizacao,
+    "MERCADO LATERAL",
+    shape_style.square,
+    shape_size.tiny,
+    cor_lateral,
+    shape_location.bottom
+)
