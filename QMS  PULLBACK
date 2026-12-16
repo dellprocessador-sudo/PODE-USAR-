@@ -1,0 +1,292 @@
+
+instrument {
+    name = "QMS DOUBLE EMA PULLBACK TARGET PRO 5S",
+    short_name = "QMS PULLBACK 5S",
+    overlay = true
+}
+
+-- ==========================================
+-- CONFIGURACOES
+-- ==========================================
+
+input_group {
+    "MEDIAS E TENDENCIA",
+    periodo_rapido = input(5, "EMA Rapida", input.integer, 1, 50),
+    periodo_lento = input(13, "EMA Lenta", input.integer, 2, 100)
+}
+
+input_group {
+    "PULLBACK",
+    tolerancia_ema = input(0.10, "Tolerancia do pullback (%)", input.double, 0.02, 1.00, 0.01),
+    rejeicao_minima = input(0.05, "Rejeicao minima (%)", input.double, 0.01, 1.00, 0.01),
+    periodo_confirmacao = input(3, "Periodo de confirmacao", input.integer, 1, 10)
+}
+
+input_group {
+    "TOPOS E FUNDOS",
+    periodo_busca = input(30, "Periodo de busca", input.integer, 10, 100),
+    distancia_pivos = input(5, "Distancia entre pivos", input.integer, 3, 15),
+    tolerancia_pivos = input(0.15, "Tolerancia entre pivos (%)", input.double, 0.05, 1.00, 0.05)
+}
+
+input_group {
+    "ALVOS ATR",
+    periodo_atr = input(14, "Periodo ATR", input.integer, 2, 100),
+    fator_medio = input(2.0, "Alvo medio", input.double, 0.5, 5.0, 0.5),
+    fator_longo = input(4.0, "Alvo longo", input.double, 1.0, 10.0, 0.5),
+    periodo_estrutura = input(30, "Periodo estrutural", input.integer, 10, 100),
+    peso_estrutura = input(0.50, "Peso estrutural", input.double, 0.1, 1.0, 0.1)
+}
+
+input_group {
+    "CORES",
+    cor_alta = input { default = "#2196FF", type = input.color },
+    cor_baixa = input { default = "#A020F0", type = input.color },
+    cor_neutra = input { default = "#808080", type = input.color },
+    cor_call = input { default = "#00BFFF", type = input.color },
+    cor_put = input { default = "#A020F0", type = input.color },
+    cor_medio = input { default = "#FFD700", type = input.color },
+    cor_longo = input { default = "#00C853", type = input.color }
+}
+
+-- ==========================================
+-- 1. MEDIAS E TENDENCIA
+-- ==========================================
+
+ema_rapida = ema(close, periodo_rapido)
+ema_lenta = ema(close, periodo_lento)
+
+tendencia_alta = ema_rapida > ema_lenta
+tendencia_baixa = ema_rapida < ema_lenta
+
+cor_media = iff(
+    tendencia_alta,
+    cor_alta,
+    iff(tendencia_baixa, cor_baixa, cor_neutra)
+)
+
+plot(ema_rapida, "EMA 5", cor_media, 2)
+plot(ema_lenta, "EMA 13", cor_media, 2)
+
+-- ==========================================
+-- 2. IDENTIFICACAO DE PIVOS
+-- ==========================================
+
+pivo_topo =
+    high[2] > high[3] and
+    high[2] >= high[1] and
+    high[2] >= high
+
+pivo_fundo =
+    low[2] < low[3] and
+    low[2] <= low[1] and
+    low[2] <= low
+
+topo_anterior =
+    highest(high[distancia_pivos + 3], periodo_busca)
+
+fundo_anterior =
+    lowest(low[distancia_pivos + 3], periodo_busca)
+
+distancia_topo =
+    abs(high[2] - topo_anterior) /
+    max(abs(topo_anterior), 0.0000001) * 100
+
+distancia_fundo =
+    abs(low[2] - fundo_anterior) /
+    max(abs(fundo_anterior), 0.0000001) * 100
+
+topo_duplo =
+    pivo_topo and
+    distancia_topo <= tolerancia_pivos
+
+fundo_duplo =
+    pivo_fundo and
+    distancia_fundo <= tolerancia_pivos
+
+-- ==========================================
+-- 3. NIVEIS ESTRUTURAIS
+-- ==========================================
+
+resistencia = make_series()
+suporte = make_series()
+
+if topo_duplo then
+    resistencia:set(high[2])
+else
+    resistencia:set(resistencia[1])
+end
+
+if fundo_duplo then
+    suporte:set(low[2])
+else
+    suporte:set(suporte[1])
+end
+
+plot(resistencia, "RESISTENCIA DUPLA", cor_put, 1)
+plot(suporte, "SUPORTE DUPLO", cor_call, 1)
+
+-- ==========================================
+-- 4. IDENTIFICACAO DO RETORNO AS EMAS
+-- ==========================================
+
+distancia_ema = max(
+    abs(ema_rapida),
+    0.0000001
+)
+
+faixa_pullback =
+    distancia_ema * tolerancia_ema / 100
+
+toque_pullback_alta =
+    low <= ema_rapida + faixa_pullback and
+    low >= ema_lenta - faixa_pullback
+
+toque_pullback_baixa =
+    high >= ema_rapida - faixa_pullback and
+    high <= ema_lenta + faixa_pullback
+
+-- ==========================================
+-- 5. REJEICAO DO PRECO
+-- ==========================================
+
+rejeicao_compra =
+    (close - low) /
+    max(abs(low), 0.0000001) * 100
+
+rejeicao_venda =
+    (high - close) /
+    max(abs(high), 0.0000001) * 100
+
+candle_compra =
+    close > open and
+    close > ema_rapida
+
+candle_venda =
+    close < open and
+    close < ema_rapida
+
+-- ==========================================
+-- 6. CONFIRMACAO DO PULLBACK
+-- ==========================================
+
+retomada_alta =
+    close > highest(high[1], periodo_confirmacao)
+
+retomada_baixa =
+    close < lowest(low[1], periodo_confirmacao)
+
+-- ==========================================
+-- 7. SINAIS DE OPERACAO
+-- ==========================================
+
+sinal_call =
+    tendencia_alta and
+    toque_pullback_alta and
+    candle_compra and
+    rejeicao_compra >= rejeicao_minima and
+    retomada_alta
+
+sinal_put =
+    tendencia_baixa and
+    toque_pullback_baixa and
+    candle_venda and
+    rejeicao_venda >= rejeicao_minima and
+    retomada_baixa
+
+-- ==========================================
+-- 8. MARCACAO DOS SINAIS
+-- ==========================================
+
+plot_shape(
+    sinal_call,
+    "CALL PULLBACK",
+    shape_style.triangleup,
+    shape_size.small,
+    cor_call,
+    shape_location.belowbar,
+    0,
+    "CALL",
+    cor_call
+)
+
+plot_shape(
+    sinal_put,
+    "PUT PULLBACK",
+    shape_style.triangledown,
+    shape_size.small,
+    cor_put,
+    shape_location.abovebar,
+    0,
+    "PUT",
+    cor_put
+)
+
+-- ==========================================
+-- 9. CALCULO DOS ALVOS
+-- ==========================================
+
+atr_atual = atr(periodo_atr)
+
+volatilidade = max(
+    atr_atual,
+    abs(close) * 0.00001
+)
+
+topo_estrutura =
+    highest(high[1], periodo_estrutura)
+
+fundo_estrutura =
+    lowest(low[1], periodo_estrutura)
+
+amplitude_estrutura =
+    max(
+        topo_estrutura - fundo_estrutura,
+        volatilidade
+    )
+
+distancia_media =
+    volatilidade * fator_medio * (1 - peso_estrutura) +
+    amplitude_estrutura * peso_estrutura
+
+distancia_longa =
+    volatilidade * fator_longo * (1 - peso_estrutura) +
+    amplitude_estrutura * peso_estrutura
+
+-- ==========================================
+-- 10. PROJECAO DIRECIONAL
+-- ==========================================
+
+alvo_medio_call = close + distancia_media
+alvo_longo_call = close + distancia_longa
+
+alvo_medio_put = close - distancia_media
+alvo_longo_put = close - distancia_longa
+
+plot(
+    iff(tendencia_alta, alvo_medio_call, nil),
+    "ALVO MEDIO CALL",
+    cor_medio,
+    1
+)
+
+plot(
+    iff(tendencia_alta, alvo_longo_call, nil),
+    "ALVO LONGO CALL",
+    cor_longo,
+    2
+)
+
+plot(
+    iff(tendencia_baixa, alvo_medio_put, nil),
+    "ALVO MEDIO PUT",
+    cor_medio,
+    1
+)
+
+plot(
+    iff(tendencia_baixa, alvo_longo_put, nil),
+    "ALVO LONGO PUT",
+    cor_longo,
+    2
+)
