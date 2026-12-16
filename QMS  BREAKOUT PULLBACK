@@ -1,0 +1,429 @@
+
+instrument {
+    name = "QMS DOUBLE EMA BREAKOUT PULLBACK TARGET PRO 5S",
+    short_name = "QMS BREAK PULLBACK 5S",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- ==========================================
+-- 1. CONFIGURACOES
+-- ==========================================
+
+input_group {
+    "MEDIAS MOVEIS",
+
+    periodo_rapido = input(5, "EMA Rapida", input.integer, 1, 50),
+    periodo_lento = input(13, "EMA Lenta", input.integer, 2, 100)
+}
+
+input_group {
+    "ROMPIMENTO FORTE",
+
+    periodo = input(20, "Periodo estrutural", input.integer, 5, 100),
+    corpo_minimo = input(45, "Corpo minimo (%)", input.integer, 10, 90),
+    fechamento_minimo = input(70, "Fechamento minimo (%)", input.integer, 50, 95)
+}
+
+input_group {
+    "RETESTE E PULLBACK",
+
+    tolerancia_reteste = input(0.10, "Tolerancia reteste (%)", input.double, 0.01, 1.00, 0.01),
+    periodo_validade = input(10, "Validade do reteste (candles)", input.integer, 2, 30)
+}
+
+input_group {
+    "TOPOS E FUNDOS",
+
+    periodo_busca = input(30, "Busca estrutural", input.integer, 10, 100),
+    distancia_pivos = input(5, "Distancia entre pivos", input.integer, 3, 15),
+    tolerancia_pivos = input(0.15, "Tolerancia dos pivos (%)", input.double, 0.05, 1.00, 0.05)
+}
+
+input_group {
+    "ALVOS DE PRECO",
+
+    periodo_atr = input(14, "Periodo ATR", input.integer, 2, 100),
+    fator_medio = input(2.0, "Alvo medio ATR", input.double, 0.5, 5.0, 0.5),
+    fator_longo = input(4.0, "Alvo longo ATR", input.double, 1.0, 10.0, 0.5),
+    periodo_estrutura = input(30, "Periodo dos alvos", input.integer, 10, 100),
+    peso_estrutura = input(0.50, "Peso estrutural", input.double, 0.1, 1.0, 0.1)
+}
+
+input_group {
+    "CORES",
+
+    cor_alta = input { default = "#2196FF", type = input.color },
+    cor_baixa = input { default = "#A020F0", type = input.color },
+    cor_neutra = input { default = "#808080", type = input.color },
+    cor_call = input { default = "#00BFFF", type = input.color },
+    cor_put = input { default = "#A020F0", type = input.color },
+    cor_reteste = input { default = "#FFD700", type = input.color },
+    cor_medio = input { default = "#FFD700", type = input.color },
+    cor_longo = input { default = "#00C853", type = input.color }
+}
+
+-- ==========================================
+-- 2. MEDIAS MOVEIS
+-- ==========================================
+
+ema_rapida = ema(close, periodo_rapido)
+ema_lenta = ema(close, periodo_lento)
+
+tendencia_alta = ema_rapida > ema_lenta
+tendencia_baixa = ema_rapida < ema_lenta
+
+cor_media = iff(
+    tendencia_alta,
+    cor_alta,
+    iff(tendencia_baixa, cor_baixa, cor_neutra)
+)
+
+plot(ema_rapida, "EMA 5", cor_media, 2)
+plot(ema_lenta, "EMA 13", cor_media, 2)
+
+-- ==========================================
+-- 3. ESTRUTURA DE ROMPIMENTO
+-- ==========================================
+
+resistencia = highest(high[1], periodo)
+suporte = lowest(low[1], periodo)
+
+plot(resistencia, "RESISTENCIA", cor_alta, 2)
+plot(suporte, "SUPORTE", cor_baixa, 2)
+
+-- ==========================================
+-- 4. FORCA DO CANDLE
+-- ==========================================
+
+amplitude = max(high - low, 0.0000001)
+corpo = abs(close - open)
+
+corpo_percentual =
+    corpo / amplitude * 100
+
+posicao_fechamento =
+    (close - low) / amplitude * 100
+
+candle_comprador =
+    close > open and
+    corpo_percentual >= corpo_minimo and
+    posicao_fechamento >= fechamento_minimo
+
+candle_vendedor =
+    close < open and
+    corpo_percentual >= corpo_minimo and
+    posicao_fechamento <= (100 - fechamento_minimo)
+
+-- ==========================================
+-- 5. ROMPIMENTOS CONFIRMADOS
+-- ==========================================
+
+rompimento_alta =
+    close > resistencia and
+    close[1] <= resistencia[1] and
+    candle_comprador
+
+rompimento_baixa =
+    close < suporte and
+    close[1] >= suporte[1] and
+    candle_vendedor
+
+-- ==========================================
+-- 6. MEMORIA DO ROMPIMENTO
+-- ==========================================
+
+nivel_call = make_series()
+nivel_put = make_series()
+
+pendente_call = make_series()
+pendente_put = make_series()
+
+idade_call = make_series()
+idade_put = make_series()
+
+-- CALL
+
+if rompimento_alta then
+    nivel_call:set(resistencia)
+    pendente_call:set(1)
+    idade_call:set(0)
+elseif pendente_call[1] == 1 then
+    nivel_call:set(nivel_call[1])
+    idade_call:set(idade_call[1] + 1)
+
+    if idade_call[1] >= periodo_validade or
+       close < nivel_call[1] then
+        pendente_call:set(0)
+    else
+        pendente_call:set(1)
+    end
+else
+    nivel_call:set(nivel_call[1])
+    pendente_call:set(0)
+    idade_call:set(0)
+end
+
+-- PUT
+
+if rompimento_baixa then
+    nivel_put:set(suporte)
+    pendente_put:set(1)
+    idade_put:set(0)
+elseif pendente_put[1] == 1 then
+    nivel_put:set(nivel_put[1])
+    idade_put:set(idade_put[1] + 1)
+
+    if idade_put[1] >= periodo_validade or
+       close > nivel_put[1] then
+        pendente_put:set(0)
+    else
+        pendente_put:set(1)
+    end
+else
+    nivel_put:set(nivel_put[1])
+    pendente_put:set(0)
+    idade_put:set(0)
+end
+
+-- ==========================================
+-- 7. RETESTE DO ROMPIMENTO
+-- ==========================================
+
+margem_call =
+    max(abs(nivel_call[1]), 0.0000001) *
+    tolerancia_reteste / 100
+
+margem_put =
+    max(abs(nivel_put[1]), 0.0000001) *
+    tolerancia_reteste / 100
+
+reteste_call =
+    pendente_call[1] == 1 and
+    low <= nivel_call[1] + margem_call and
+    low >= nivel_call[1] - margem_call and
+    close > nivel_call[1] and
+    close > open
+
+reteste_put =
+    pendente_put[1] == 1 and
+    high >= nivel_put[1] - margem_put and
+    high <= nivel_put[1] + margem_put and
+    close < nivel_put[1] and
+    close < open
+
+-- ==========================================
+-- 8. PULLBACK NAS MEDIAS
+-- ==========================================
+
+zona_ema_alta =
+    low <= ema_rapida and
+    close >= ema_lenta
+
+zona_ema_baixa =
+    high >= ema_rapida and
+    close <= ema_lenta
+
+-- ==========================================
+-- 9. SINAIS FINAIS
+-- ==========================================
+
+sinal_call =
+    reteste_call and
+    tendencia_alta and
+    zona_ema_alta and
+    candle_comprador
+
+sinal_put =
+    reteste_put and
+    tendencia_baixa and
+    zona_ema_baixa and
+    candle_vendedor
+
+-- ==========================================
+-- 10. CONSUMO DO RETESTE
+-- ==========================================
+
+if sinal_call then
+    pendente_call:set(0)
+end
+
+if sinal_put then
+    pendente_put:set(0)
+end
+
+-- ==========================================
+-- 11. MARCACAO VISUAL
+-- ==========================================
+
+plot_shape(
+    rompimento_alta,
+    "ROMPIMENTO ALTA",
+    shape_style.triangleup,
+    shape_size.small,
+    cor_alta,
+    shape_location.belowbar
+)
+
+plot_shape(
+    rompimento_baixa,
+    "ROMPIMENTO BAIXA",
+    shape_style.triangledown,
+    shape_size.small,
+    cor_baixa,
+    shape_location.abovebar
+)
+
+plot_shape(
+    sinal_call,
+    "CALL PULLBACK CONFIRMADO",
+    shape_style.triangleup,
+    shape_size.large,
+    cor_call,
+    shape_location.belowbar,
+    0,
+    "CALL",
+    cor_call
+)
+
+plot_shape(
+    sinal_put,
+    "PUT PULLBACK CONFIRMADO",
+    shape_style.triangledown,
+    shape_size.large,
+    cor_put,
+    shape_location.abovebar,
+    0,
+    "PUT",
+    cor_put
+)
+
+-- ==========================================
+-- 12. TOPOS E FUNDOS DUPLOS
+-- ==========================================
+
+pivo_topo =
+    high[2] > high[3] and
+    high[2] >= high[1] and
+    high[2] >= high
+
+pivo_fundo =
+    low[2] < low[3] and
+    low[2] <= low[1] and
+    low[2] <= low
+
+topo_anterior =
+    highest(high[distancia_pivos + 3], periodo_busca)
+
+fundo_anterior =
+    lowest(low[distancia_pivos + 3], periodo_busca)
+
+distancia_topo =
+    abs(high[2] - topo_anterior) /
+    max(abs(topo_anterior), 0.0000001) * 100
+
+distancia_fundo =
+    abs(low[2] - fundo_anterior) /
+    max(abs(fundo_anterior), 0.0000001) * 100
+
+topo_duplo =
+    pivo_topo and
+    distancia_topo <= tolerancia_pivos
+
+fundo_duplo =
+    pivo_fundo and
+    distancia_fundo <= tolerancia_pivos
+
+resistencia_dupla = make_series()
+suporte_duplo = make_series()
+
+if topo_duplo then
+    resistencia_dupla:set(high[2])
+else
+    resistencia_dupla:set(resistencia_dupla[1])
+end
+
+if fundo_duplo then
+    suporte_duplo:set(low[2])
+else
+    suporte_duplo:set(suporte_duplo[1])
+end
+
+plot(
+    resistencia_dupla,
+    "TOPO DUPLO",
+    cor_put,
+    1
+)
+
+plot(
+    suporte_duplo,
+    "FUNDO DUPLO",
+    cor_call,
+    1
+)
+
+-- ==========================================
+-- 13. CALCULO DOS ALVOS
+-- ==========================================
+
+atr_atual = atr(periodo_atr)
+
+volatilidade = max(
+    atr_atual,
+    abs(close) * 0.00001
+)
+
+topo_estrutura =
+    highest(high[1], periodo_estrutura)
+
+fundo_estrutura =
+    lowest(low[1], periodo_estrutura)
+
+amplitude_estrutura =
+    max(
+        topo_estrutura - fundo_estrutura,
+        volatilidade
+    )
+
+distancia_media =
+    volatilidade * fator_medio * (1 - peso_estrutura) +
+    amplitude_estrutura * peso_estrutura
+
+distancia_longa =
+    volatilidade * fator_longo * (1 - peso_estrutura) +
+    amplitude_estrutura * peso_estrutura
+
+alvo_medio_alta = close + distancia_media
+alvo_longo_alta = close + distancia_longa
+
+alvo_medio_baixa = close - distancia_media
+alvo_longo_baixa = close - distancia_longa
+
+plot(
+    iff(tendencia_alta, alvo_medio_alta, nil),
+    "ALVO MEDIO ALTA",
+    cor_medio,
+    1
+)
+
+plot(
+    iff(tendencia_alta, alvo_longo_alta, nil),
+    "ALVO LONGO ALTA",
+    cor_longo,
+    2
+)
+
+plot(
+    iff(tendencia_baixa, alvo_medio_baixa, nil),
+    "ALVO MEDIO BAIXA",
+    cor_medio,
+    1
+)
+
+plot(
+    iff(tendencia_baixa, alvo_longo_baixa, nil),
+    "ALVO LONGO BAIXA",
+    cor_longo,
+    2
+)
